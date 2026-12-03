@@ -182,7 +182,11 @@ export async function triage(
           }),
         },
       );
-      if (!response.ok) throw new Error('provider_status');
+      if (!response.ok) {
+        // Release the connection without reading or logging an untrusted error payload.
+        await response.body?.cancel();
+        throw new Error('provider_status');
+      }
       // Bound streamed responses; Content-Length is not trusted.
       const reader = response.body?.getReader();
       if (!reader) throw new Error('provider_empty');

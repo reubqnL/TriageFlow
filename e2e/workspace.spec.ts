@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures';
 test('end-to-end: triage, edit, approve, history, rules, and urgent human review', async ({
   page,
 }) => {
@@ -91,4 +91,52 @@ test('about dialog supports keyboard dismissal and focus restoration', async ({ 
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).not.toBeVisible();
   await expect(trigger).toBeFocused();
+});
+
+test('rulebook business switch clears the previous business inquiry', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Normal inquiry', exact: true }).click();
+  await page
+    .getByRole('button', { name: /Business rules/ })
+    .first()
+    .click();
+  await page.getByRole('combobox', { name: 'Rulebook profile' }).selectOption('lettings');
+  await page.getByRole('button', { name: /Agent workspace/ }).click();
+  await expect(page.locator('#profile')).toHaveValue('lettings');
+  await expect(page.locator('#message')).toHaveValue('');
+});
+
+test('rulebook business switch discards a late result from the old business', async ({ page }) => {
+  await page.goto('/');
+  let release!: () => void;
+  let intercepted!: () => void;
+  const ready = new Promise<void>((resolve) => {
+    intercepted = resolve;
+  });
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**/api/triage', async (route) => {
+    const response = await route.fetch();
+    intercepted();
+    await held;
+    await route.fulfill({ response });
+  });
+  await page.getByRole('button', { name: 'Normal inquiry', exact: true }).click();
+  await page.getByRole('button', { name: 'Triage inquiry', exact: true }).click();
+  await ready;
+  await page
+    .getByRole('button', { name: /Business rules/ })
+    .first()
+    .click();
+  await page.getByRole('combobox', { name: 'Rulebook profile' }).selectOption('lettings');
+  const responseReceived = page.waitForResponse((response) =>
+    response.url().endsWith('/api/triage'),
+  );
+  release();
+  await responseReceived;
+  await page.getByRole('button', { name: /Agent workspace/ }).click();
+  await expect(page.locator('#profile')).toHaveValue('lettings');
+  await expect(page.getByText('Analysis complete', { exact: true })).not.toBeVisible();
+  await expect(page.locator('#draft')).toHaveCount(0);
 });

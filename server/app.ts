@@ -131,6 +131,15 @@ export function createApp(store: Store, deps: AgentDependencies = {}, production
       res.status(413).json({ error: 'Request body is too large.' });
       return;
     }
+    if (
+      typeof error === 'object' &&
+      error !== null &&
+      'type' in error &&
+      (error.type === 'charset.unsupported' || error.type === 'encoding.unsupported')
+    ) {
+      res.status(415).json({ error: 'Unsupported request encoding. Use UTF-8 JSON.' });
+      return;
+    }
     const incidentId = randomUUID();
     console.error(
       JSON.stringify({

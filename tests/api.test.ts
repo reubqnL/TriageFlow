@@ -172,6 +172,41 @@ describe('HTTP API and human review', () => {
       ).status,
     ).toBe(201);
   });
+  it('returns 415 for unsupported JSON charsets without leaking parser internals', async () => {
+    const response = await request(app)
+      .post('/api/triage')
+      .set('Content-Type', 'application/json; charset=iso-8859-1')
+      .send('{"profileId":"dental","message":"What are your hours?"}');
+    expect(response.status).toBe(415);
+    expect(response.body.error).toBe('Unsupported request encoding. Use UTF-8 JSON.');
+    expect(response.body).not.toHaveProperty('stack');
+  });
+  it('enforces the 60-request rate limit and returns Retry-After with 429', async () => {
+    for (let i = 0; i < 60; i++) {
+      const response = await request(app).get('/api/health');
+      expect(response.status).toBe(200);
+    }
+    const response = await request(app).get('/api/health');
+    expect(response.status).toBe(429);
+    expect(response.body.error).toContain('Too many requests');
+    expect(Number(response.headers['retry-after'])).toBeGreaterThan(0);
+  });
+  it.each([
+    { version: 0, decision: 'approve', draft: 'A valid draft reply.' },
+    { version: 1, decision: 'send', draft: 'A valid draft reply.' },
+    { version: 1, decision: 'approve', draft: ' '.repeat(20) },
+    { version: 1, decision: 'approve', draft: 'x'.repeat(6001) },
+    { version: 1, decision: 'approve', draft: 'A valid draft reply.', acknowledgeRisk: 'true' },
+  ])('rejects invalid review contracts: %j', async (body) => {
+    const run = await inquiry();
+    expect((await request(app).patch(`/api/runs/${run.id}/review`).send(body)).status).toBe(400);
+    expect(store.get(run.id)?.status).toBe('pending');
+  });
+  it('accepts trimmed boundary input and returns stable rule references', async () => {
+    const run = await inquiry('  What are your hours?  ');
+    expect(run.message).toBe('What are your hours?');
+    expect(run.matchedRuleIds).toEqual(['DEN-HOURS']);
+  });
   it('returns JSON for unknown API routes', async () => {
     const res = await request(app).get('/api/not-found');
     expect(res.status).toBe(404);

@@ -210,3 +210,73 @@ describe('LLM boundary and fallback', () => {
     expect(JSON.stringify(run)).not.toContain(llm.apiKey);
   });
 });
+
+describe('provider grounding and resource boundaries', () => {
+  it('cancels a failed HTTP response body instead of leaving it open', async () => {
+    let cancelled = false;
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('upstream error'));
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const run = await triage('dental', 'What are your hours?', {
+      llm,
+      fetcher: async () => new Response(stream, { status: 500 }),
+    });
+    expect(run.provider).toBe('fallback');
+    expect(cancelled).toBe(true);
+  });
+  it.each([
+    { confidence: 2 },
+    { confidence: -1 },
+    { intent: 'invented' },
+    { action: 'SEND_REPLY' },
+    { urgency: 'critical' },
+    { extra: 'forbidden' },
+  ])('rejects invalid structured model fields: %j', async (fields) => {
+    const baseline = await triage('dental', 'What are your hours?');
+    const run = await triage('dental', 'What are your hours?', provider(advice(baseline, fields)));
+    expect(run.provider).toBe('fallback');
+    expect(run.draft).toBe(baseline.draft);
+  });
+  it('accepts reordered complete non-safety paragraphs', async () => {
+    const baseline = await triage('dental', 'What are your hours?');
+    const draft = baseline.draft.split('\n\n').reverse().join('\n\n');
+    const run = await triage(
+      'dental',
+      'What are your hours?',
+      provider(advice(baseline, { draft })),
+    );
+    expect(run.provider).toBe('llm-assisted');
+    expect(run.draft).toBe(draft);
+  });
+  it('rejects reordered safety paragraphs', async () => {
+    const baseline = await triage('dental', 'I have severe pain');
+    const draft = baseline.draft.split('\n\n').reverse().join('\n\n');
+    const run = await triage('dental', 'I have severe pain', provider(advice(baseline, { draft })));
+    expect(run.provider).toBe('fallback');
+    expect(run.draft).toBe(baseline.draft);
+    expect(run.requiresApproval).toBe(true);
+  });
+  it('rejects duplicated paragraphs even if the number is correct', async () => {
+    const baseline = await triage('dental', 'What are your hours?');
+    const block = baseline.draft.split('\n\n')[0];
+    const run = await triage(
+      'dental',
+      'What are your hours?',
+      provider(advice(baseline, { draft: `${block}\n\n${block}` })),
+    );
+    expect(run.provider).toBe('fallback');
+  });
+  it('handles empty provider bodies', async () => {
+    const run = await triage('lettings', 'What are your hours?', {
+      llm,
+      fetcher: async () => new Response(null),
+    });
+    expect(run.provider).toBe('fallback');
+    expect(run.draft).toContain('09:00–18:00');
+  });
+});

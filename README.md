@@ -1,12 +1,14 @@
 # TriageFlow
 
-### A little less inbox. A lot more flow.
-
-**An autonomous customer-inquiry and lead-triage agent for small local businesses—with approved rules as its source of truth and humans in control.**
+**Autonomous small-business inquiry triage with rule-checked replies, deterministic fallback, and human-in-the-loop escalation.**
 
 Built for the **Zyrelyx Global AI Hackathon · December 1–7, 2026**.
 
-TriageFlow turns an incoming message into an explainable next step: understand the inquiry, consult business rules, recommend an action, draft a grounded reply, and flag anything that needs human judgement. It runs immediately without an API key.
+**TriageFlow** is a customer-inquiry and lead-triage agent for small local businesses—built around approved business rules as its source of truth and human review as a hard safety gate.
+
+Its pipeline—**Understand → Ground → Decide → Draft → Gate → Review**—classifies intent and urgency, checks approved rules, chooses an action, drafts a grounded reply, and requires human review for flagged cases. It runs immediately without an API key using a deterministic engine, with an optional validated OpenAI-compatible integration and SQLite-backed review history.
+
+[Devpost tagline, elevator pitch, and demo disclosures](docs/DEVPOST.md).
 
 ![TriageFlow workspace showing a grounded dental inquiry, decision trace, and human review controls](docs/workspace.png)
 
@@ -96,11 +98,21 @@ Human edits / risk acknowledgement / local approval or escalation
 
 **Prerequisites:** Node.js **22.13+ within the 22.x release line**, and npm. Node’s SQLite module is experimental in this release line; a startup warning is expected.
 
+For an existing clone, retrieve the implementation branch first (stop if Git reports local changes):
+
 ```bash
-npm ci
-cp .env.example .env
-npm run dev
+git fetch origin &&
+git switch arena/1f0d9a7b-triageflow &&
+git pull --ff-only origin arena/1f0d9a7b-triageflow
 ```
+
+Then install and start:
+
+```bash
+npm ci && npm run dev
+```
+
+The `.env` file is optional in rules mode. To configure the LLM, copy `.env.example` to `.env` without overwriting an existing configuration, then edit it before starting the server.
 
 Open **http://localhost:5173**. Vite proxies `/api` to the backend on port **3001**. Both servers bind to `0.0.0.0` for hosted previews. Browser code uses relative API paths, never a hardcoded backend host. The development host allowlist supports localhost and `*.e2b.app` previews.
 
@@ -143,12 +155,15 @@ Open **http://localhost:3001**. Express serves both the compiled UI and API from
 
 ### Verification
 
+[Verification report: checks run, bugs fixed, and remaining manual checks](docs/VERIFICATION.md).
+
 ```bash
 npm run typecheck       # strict TypeScript checks
 npm test                # agent and HTTP/storage tests
 npm run build           # client and server production build
-npm run verify          # all three above
+npm run verify          # types, formatting, unit/API tests, build, documentation checks
 npm run format:check    # consistent source/document formatting
+npm run check:docs      # local links/anchors, setup/source paths, PNG integrity, tags
 npm audit               # dependency advisory check
 
 # Browser workflows: build first, then install Chromium once
@@ -156,9 +171,9 @@ npx playwright install --with-deps chromium
 npm run test:e2e
 ```
 
-Browser tests start a separate production server on port 4173, force rules mode, and use `data/e2e.sqlite`. They exercise triage, editing, local approval, persistence, urgent acknowledgement, escalation, business switching, custom input, and a 390px mobile layout. `E2E_CHROMIUM_PATH` optionally selects an existing Chromium executable for constrained environments; otherwise Playwright uses its managed browser.
+Each browser test starts an isolated production server on port 4173, forces rules mode, and uses a temporary SQLite database that is removed afterward. The suite exercises all three samples for both businesses on desktop and at 390px, draft editing, local approval/escalation, risk acknowledgement, history/rules views, custom input, API-error recovery, profile-switch races, and persistence across reload and an actual server restart. Production rate/concurrency limits remain enabled; tests do not reuse or modify your demo database. `E2E_CHROMIUM_PATH` optionally selects an existing Chromium executable for constrained environments; otherwise Playwright uses its managed browser.
 
-Tests cover missing credentials, both presets and all samples, emergency advice, unknown intent, fixed pricing, no invented slots, model schema failures, fabricated prices, cross-profile rule IDs, timeout/network failure, HTTP failure, oversized responses, validation, JSON/content-type errors, risk acknowledgement, conflicting reviews, and SQLite restart durability. Provider responses are mocked; no paid/live LLM call is needed for verification.
+Tests cover missing credentials, both presets and all samples, emergency advice, unknown intent, fixed pricing, no invented slots, model schema failures, fabricated prices, duplicated/reordered safety paragraphs, cross-profile rule IDs, timeout/network failure, HTTP failure and body cleanup, oversized responses, validation, JSON/content-type/charset errors, risk acknowledgement, conflicting reviews, HTTP 429/503 guards, and SQLite restart durability. Provider responses are mocked; no paid/live LLM call is needed for verification.
 
 ### A two-minute demo
 
@@ -203,7 +218,8 @@ server/
   store.ts                Parameterised SQLite persistence + optimistic updates
   index.ts                Validated environment configuration and lifecycle
 tests/                    Agent, API, and storage tests
-e2e/                      Playwright desktop/mobile workflows
+e2e/                      Playwright desktop/mobile workflows and isolated server fixture
+scripts/check-docs.mjs    Documentation paths, anchors, commands, tags, and PNG validation
 .github/workflows/        Continuous verification
 ```
 

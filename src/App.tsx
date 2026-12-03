@@ -70,7 +70,7 @@ export default function App() {
   useEffect(() => {
     void load();
   }, []);
-  function reset(id: ProfileId = profileId) {
+  function reset(id: ProfileId = profileId, nextView: View = 'workspace') {
     requestGeneration.current++;
     setProfileId(id);
     setRun(null);
@@ -79,7 +79,7 @@ export default function App() {
     setAck(false);
     setError('');
     setNotice('');
-    setView('workspace');
+    setView(nextView);
     setBusy(false);
   }
   function openRun(item: TriageRun) {
@@ -318,8 +318,7 @@ export default function App() {
                   aria-label="Rulebook profile"
                   value={profileId}
                   onChange={(e) => {
-                    setProfileId(e.target.value as ProfileId);
-                    setRun(null);
+                    reset(e.target.value as ProfileId, 'rules');
                   }}
                 >
                   {profiles.map((p) => (
